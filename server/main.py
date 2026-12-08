@@ -11,6 +11,15 @@ app = Sanic("Lights")
 CONFIG_FILE = "config.json"
 
 
+async def shelly_get(url):
+    resp = await app.ctx.client.get(url)
+    if resp.status_code == 401:
+        challenge = resp.headers.get("WWW-Authenticate", "").lower()
+        auth = app.ctx.shelly_digest if "digest" in challenge else app.ctx.shelly_basic
+        resp = await app.ctx.client.get(url, auth=auth)
+    return resp
+
+
 @app.exception(Exception)
 async def handle_all(request, exception):
     return json_response({"error": "Something went wrong"}, status=500)
@@ -18,7 +27,7 @@ async def handle_all(request, exception):
 
 async def fetch_state(light, url, selector, type, key):
     try:
-        resp = await app.ctx.client.get(url)
+        resp = await shelly_get(url)
         light["on"] = resp.is_success and resp.json()[selector]
         if resp.is_success and type in ["bulb", "dimmer", "cct"] and "brightness" in resp.json() and app.ctx.night_mode:
             light["brightness"] = resp.json()["brightness"] if key == "night" else 100
@@ -56,7 +65,7 @@ async def fetch_states(groups):
 
 async def get_night_mode():
     try:
-        resp = await app.ctx.client.get(f"http://{app.ctx.night_mode_ip}/rpc/Input.GetStatus?id=0")
+        resp = await shelly_get(f"http://{app.ctx.night_mode_ip}/rpc/Input.GetStatus?id=0")
         return resp.is_success and resp.json()["state"]
     except Exception:
         print(f"Failed to fetch night mode state from {app.ctx.night_mode_ip}")
@@ -104,28 +113,49 @@ async def config(app: Sanic):
         app.ctx.password = data["password"]
         app.ctx.groups = data["groups"]
         app.ctx.night_mode_ip = data["night_mode_ip"]
+        app.ctx.shelly_user = data["shelly_user"]
+        app.ctx.shelly_password = data["shelly_password"]
+        app.ctx.webhook_password = data["webhook_password"]
+        app.ctx.shelly_basic = httpx.BasicAuth(app.ctx.shelly_user, app.ctx.shelly_password)
+        app.ctx.shelly_digest = httpx.DigestAuth(app.ctx.shelly_user, app.ctx.shelly_password)
         app.ctx.night_mode = await get_night_mode()
     asyncio.create_task(fetch_states(app.ctx.groups))
     asyncio.create_task(schedule_loop())
     update_scaled_brightness(50)
 
 
+def _app_header_ok(request: Request) -> bool:
+    header = request.headers.get("auth")
+    if not header:
+        return False
+    try:
+        return base64.b64decode(header).decode() == app.ctx.password
+    except Exception:
+        return False
+
+
+def _shelly_basic_auth_ok(request: Request) -> bool:
+    header = request.headers.get("authorization", "")
+    if not header.lower().startswith("basic "):
+        return False
+    try:
+        decoded = base64.b64decode(header[6:]).decode()
+    except Exception:
+        return False
+    _, _, password = decoded.partition(":")
+    return password == app.ctx.webhook_password
+
+
 @app.middleware("request")
 async def auth_middleware(request: Request):
-    if request.ip.startswith("192.168.0.2"):
+    if _shelly_basic_auth_ok(request):
         if app.ctx.all_off:
             app.ctx.all_off = False
             app.ctx.update_all = True
         return
-    header = request.headers.get("auth")
-    if not header:
-        raise Unauthorized("Missing authorization header")
-    try:
-        decoded = base64.b64decode(header).decode()
-    except Exception:
-        raise Unauthorized("Invalid token")
-    if decoded != app.ctx.password:
-        raise Unauthorized("Forbidden")
+    if _app_header_ok(request):
+        return
+    raise Unauthorized("Forbidden")
 
 
 @app.get("/")
@@ -180,7 +210,7 @@ async def update_group(group: dict):
             url += f"&brightness={brightness}"
 
         try:
-            await app.ctx.client.get(url)
+            await shelly_get(url)
         except httpx.TimeoutException:
             print(f"Timeout updating {light['ip']}")
         except Exception as e:
@@ -307,6 +337,9 @@ async def save(request: Request):
     with open(CONFIG_FILE, "w") as file:
         json.dump({
             "password": app.ctx.password,
+            "shelly_user": app.ctx.shelly_user,
+            "shelly_password": app.ctx.shelly_password,
+            "webhook_password": app.ctx.webhook_password,
             "night_mode_ip": app.ctx.night_mode_ip,
             "schedule": app.ctx.schedule,
             "groups": groups

@@ -1,11 +1,14 @@
 {
     "password": "",
+    "shelly_user": "",
+    "shelly_password": "",
+    "webhook_password": "",
     "night_mode_ip": "192.168.0.203",
     "schedule": {
-        "hour": 5,
-        "minute": 30,
-        "all_off": false,
-        "night_mode": false
+        "hour": 4,
+        "minute": 20,
+        "all_off": true,
+        "night_mode": true
     },
     "groups": [
         {
@@ -17,7 +20,7 @@
             "id": 0,
             "name": "Living Room Window",
             "night": {
-                "brightness": 100,
+                "brightness": 75,
                 "ip": "192.168.0.201",
                 "type": "bulb"
             }
@@ -31,7 +34,7 @@
             "id": 1,
             "name": "Living Room Center",
             "night": {
-                "brightness": 100,
+                "brightness": 75,
                 "ip": "192.168.0.202",
                 "type": "bulb"
             }
@@ -45,7 +48,7 @@
             "id": 2,
             "name": "Kitchen",
             "night": {
-                "brightness": 12,
+                "brightness": 9,
                 "ip": "192.168.0.203",
                 "type": "dimmer"
             }
@@ -74,7 +77,7 @@
             "id": 4,
             "name": "Study Room",
             "night": {
-                "brightness": 15,
+                "brightness": 30,
                 "ip": "192.168.0.208",
                 "type": "bulb",
                 "id": 0
@@ -82,34 +85,17 @@
         },
         {
             "day": {
-                "brightness": 100,
                 "id": 0,
-                "ip": "192.168.0.212",
-                "type": "dimmer"
+                "ip": "192.168.0.214",
+                "type": "switch"
             },
             "id": 6,
             "name": "Hallway",
             "night": {
-                "brightness": 62,
-                "ip": "192.168.0.212",
-                "type": "dimmer",
-                "id": 0
-            }
-        },
-        {
-            "day": {
-                "brightness": 100,
                 "id": 0,
-                "ip": "192.168.0.213",
-                "type": "bulb"
-            },
-            "id": 7,
-            "name": "Bedroom",
-            "night": {
-                "brightness": 62,
-                "id": 0,
-                "ip": "192.168.0.213",
-                "type": "bulb"
+                "ip": "192.168.0.215",
+                "type": "bulb",
+                "brightness": 32
             }
         },
         {
@@ -125,6 +111,22 @@
                 "ip": "192.168.0.210",
                 "type": "dimmer",
                 "id": 0
+            }
+        },
+        {
+            "day": {
+                "brightness": 100,
+                "id": 0,
+                "ip": "192.168.0.212",
+                "type": "dimmer"
+            },
+            "id": 7,
+            "name": "Bedroom",
+            "night": {
+                "brightness": 10,
+                "id": 0,
+                "ip": "192.168.0.213",
+                "type": "cct"
             }
         }
     ]
