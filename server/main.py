@@ -134,21 +134,13 @@ def _app_header_ok(request: Request) -> bool:
         return False
 
 
-def _shelly_basic_auth_ok(request: Request) -> bool:
-    header = request.headers.get("authorization", "")
-    if not header.lower().startswith("basic "):
-        return False
-    try:
-        decoded = base64.b64decode(header[6:]).decode()
-    except Exception:
-        return False
-    _, _, password = decoded.partition(":")
-    return password == app.ctx.webhook_password
+def _shelly_webhook_ok(request: Request) -> bool:
+    return request.args.get("token") == app.ctx.webhook_password
 
 
 @app.middleware("request")
 async def auth_middleware(request: Request):
-    if _shelly_basic_auth_ok(request):
+    if _shelly_webhook_ok(request):
         if app.ctx.all_off:
             app.ctx.all_off = False
             app.ctx.update_all = True
