@@ -72,6 +72,25 @@ It listens on port `100` by default (change it at the bottom of `main.py`). Edit
 
 Note: requests from the `192.168.0.2xx` range (the Shelly devices themselves) skip authentication, so wall switches can call the server directly. Adjust this in `auth_middleware` if your network is laid out differently.
 
+#### As a service
+
+The units in `server/deploy/` run the server as its own user with a sandbox, and add a timer that restarts the services when the public URL answers `503`:
+
+```bash
+sudo useradd --system --user-group --no-create-home --shell /usr/sbin/nologin lights
+sudo mkdir -p /opt/lights
+sudo cp -r server /opt/lights/
+sudo chown -R lights:lights /opt/lights
+sudo chmod 700 /opt/lights/server
+sudo chmod 600 /opt/lights/server/config.json
+sudo cp server/deploy/lights.service server/deploy/lights-checkup.service server/deploy/lights-checkup.timer /etc/systemd/system/
+sudo install -m 755 -o root -g root server/deploy/lights-checkup /usr/local/sbin/lights-checkup
+sudo systemctl daemon-reload
+sudo systemctl enable --now lights.service lights-checkup.timer
+```
+
+`lights-checkup` runs as root, so it is installed root-owned outside `/opt/lights`. Do not run it from the app folder: the `lights` user owns that folder and could rewrite the script to get root. Edit the URL inside it for your own domain.
+
 ### Android app
 
 Open `app/` in Android Studio, or build from the command line:
