@@ -1,5 +1,6 @@
 from sanic.response import empty, json as json_response
 from sanic.exceptions import Unauthorized, NotFound
+from collections import defaultdict
 from sanic import Sanic, Request
 from datetime import datetime
 import json as json
@@ -12,11 +13,19 @@ CONFIG_FILE = "config.json"
 
 
 async def shelly_get(url):
-    resp = await app.ctx.client.get(url)
-    if resp.status_code == 401:
-        challenge = resp.headers.get("WWW-Authenticate", "").lower()
-        auth = app.ctx.shelly_digest if "digest" in challenge else app.ctx.shelly_basic
-        resp = await app.ctx.client.get(url, auth=auth)
+    host = httpx.URL(url).host
+    async with app.ctx.shelly_locks[host]:
+        resp = await app.ctx.client.get(url, auth=app.ctx.shelly_auths.get(host))
+        if resp.status_code == 401:
+            challenge = resp.headers.get("WWW-Authenticate", "").lower()
+            if "digest" in challenge:
+                auth = httpx.DigestAuth(app.ctx.shelly_user, app.ctx.shelly_password)
+            else:
+                auth = app.ctx.shelly_basic
+            app.ctx.shelly_auths[host] = auth
+            resp = await app.ctx.client.get(url, auth=auth)
+    if not resp.is_success:
+        print(f"Request to {host} failed with status {resp.status_code}")
     return resp
 
 
@@ -100,7 +109,7 @@ async def schedule_loop():
 
 @app.listener("before_server_start")
 async def config(app: Sanic):
-    app.ctx.client = httpx.AsyncClient(timeout=2)
+    app.ctx.client = httpx.AsyncClient(timeout=3)
     app.ctx.scaled_brightness_dict = {}
     app.ctx.last_schedule_run = None
     app.ctx.update_all = False
@@ -117,7 +126,8 @@ async def config(app: Sanic):
         app.ctx.shelly_password = data["shelly_password"]
         app.ctx.webhook_password = data["webhook_password"]
         app.ctx.shelly_basic = httpx.BasicAuth(app.ctx.shelly_user, app.ctx.shelly_password)
-        app.ctx.shelly_digest = httpx.DigestAuth(app.ctx.shelly_user, app.ctx.shelly_password)
+        app.ctx.shelly_locks = defaultdict(asyncio.Lock)
+        app.ctx.shelly_auths = {}
         app.ctx.night_mode = await get_night_mode()
     asyncio.create_task(fetch_states(app.ctx.groups))
     asyncio.create_task(schedule_loop())
