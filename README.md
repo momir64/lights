@@ -89,7 +89,7 @@ sudo systemctl daemon-reload
 sudo systemctl enable --now lights.service lights-checkup.timer shelly-updates.timer
 ```
 
-`lights-checkup` runs as root, so it is installed root-owned outside `/opt/lights`. Do not run it from the app folder: the `lights` user owns that folder and could rewrite the script to get root. Edit the URL inside it for your own domain. `lights.service` only allows traffic to and from localhost and `192.168.0.0/24`; change `IPAddressAllow` if your LAN uses another range.
+`lights-checkup` runs as root, so it is installed root-owned outside `/opt/lights`. Do not run it from the app folder: the `lights` user owns that folder and could rewrite the script to get root. Edit the URL inside it for your own domain. `lights.service` only allows traffic to and from localhost and `192.168.30.0/24`; change `IPAddressAllow` if your LAN uses another range.
 
 ### Android app
 
