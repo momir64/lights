@@ -1,0 +1,10 @@
+[Unit]
+Description=Run shelly-updates service every night at 03:20
+
+[Timer]
+OnCalendar=*-*-* 03:20:00
+AccuracySec=1s
+Unit=shelly-updates.service
+
+[Install]
+WantedBy=timers.target

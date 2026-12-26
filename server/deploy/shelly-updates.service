@@ -1,0 +1,32 @@
+[Unit]
+Description=Update gen1 Shelly firmware
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+User=lights
+Group=lights
+ExecStart=/usr/bin/python3 /opt/lights/server/shelly_updates.py
+Environment=PYTHONUNBUFFERED=1
+NoNewPrivileges=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectSystem=strict
+ProtectHome=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+ProtectHostname=yes
+RestrictNamespaces=yes
+RestrictRealtime=yes
+RestrictSUIDSGID=yes
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX AF_NETLINK
+LockPersonality=yes
+SystemCallArchitectures=native
+SystemCallFilter=@system-service
+InaccessiblePaths=-/mnt -/srv
+IPAddressDeny=any
+IPAddressAllow=192.168.30.0/24
