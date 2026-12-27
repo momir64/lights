@@ -158,6 +158,7 @@
     .list {
       padding-inline: 0;
       padding-top: calc(max(0px, (100dvh - 876px) / 2) + 42px);
+      padding-bottom: calc(max(0px, (100dvh - 876px) / 2) + 51px);
     }
   }
 
