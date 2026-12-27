@@ -73,7 +73,7 @@ It listens on port `100` by default (change it at the bottom of `main.py`). Edit
 
 `type` is one of `switch`, `dimmer`, `cct` or `bulb`.
 
-The REST API is under `/api`, and `/` serves static files from `server/web` if that folder exists. API requests send the Base64 encoded `password` in the `auth` header, and the WebSocket at `/api/subscribe` expects the same value as its first message.
+The REST API is under `/api`, and `/` serves static files from `server/web` if that folder exists. API requests send the Base64 encoded `password` in the `auth` header, and the WebSocket at `/api/subscribe` expects the same value as its first message. The web app sends the password only to log in, and then uses a signed `HttpOnly` cookie that expires 30 days after login and stops working when the password changes. The server creates the signing secret in `session.key` on first start. After 10 different wrong passwords or tokens within 5 minutes, an address is refused until they age out, though browsers that are already logged in keep working.
 
 Wall switches and other HTTP triggers pass `webhook_password` in the URL instead:
 
@@ -123,7 +123,16 @@ npm ci
 npm run build
 ```
 
-The built files in `server/web` are committed, so the machine that runs the server doesn't need Node. Rebuild before committing changes to `web/`. For development, `npm run dev` forwards `/api` to `http://localhost:100`, or to the address in `LIGHTS_SERVER`.
+The built files aren't committed: GitHub Actions builds `web/` on every push that changes it, and the update script below downloads that build. For development, `npm run dev` forwards `/api` to `http://localhost:100`, or to the address in `LIGHTS_SERVER`.
+
+### Updating the server
+
+With the repository cloned to `/opt/lights`, `update-lights` pulls, downloads the web build matching that code and restarts the service. Edit the download address in it for your own repository:
+
+```bash
+sudo install -m 755 -o root -g root /opt/lights/server/deploy/update-lights /usr/local/sbin/update-lights
+sudo update-lights
+```
 
 ## Project layout
 

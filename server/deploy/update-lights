@@ -1,0 +1,19 @@
+#!/bin/bash
+set -e
+cd /opt/lights
+sudo -u lights git pull
+
+version=$(sudo -u lights git log -1 --format=%H -- web)
+archive=$(mktemp)
+trap 'rm -f "$archive"' EXIT
+if ! curl -fsSL -o "$archive" "https://github.com/momir64/lights/releases/download/web/web-$version.tar.gz"; then
+    echo "the web build for $version isn't published yet, try again in a few minutes"
+    exit 1
+fi
+
+rm -rf server/web
+sudo -u lights mkdir server/web
+sudo -u lights tar -xzf - -C server/web < "$archive"
+
+systemctl restart lights.service
+echo "lights updated and restarted"

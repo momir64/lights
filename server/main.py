@@ -2,15 +2,27 @@ from sanic.response import empty, json as json_response
 from sanic.exceptions import Unauthorized, NotFound
 from sanic import Sanic, Request, Blueprint
 from collections import defaultdict
+from urllib.parse import urlsplit
 from datetime import datetime
 import json as json
 import asyncio
+import hashlib
+import secrets
 import base64
 import httpx
+import hmac
+import time
+import os
 
 app = Sanic("Lights")
 api = Blueprint("api", url_prefix="/api")
 CONFIG_FILE = "config.json"
+ALLOWED_ORIGIN = "https://lights.moma.rs"
+SESSION_SECONDS = 30 * 24 * 60 * 60
+SESSION_COOKIE = "session"
+FAILURE_SECONDS = 5 * 60
+MAX_FAILURES = 10
+SECRET_FILE = "session.key"
 
 
 async def shelly_get(url):
@@ -108,6 +120,14 @@ async def schedule_loop():
         await asyncio.sleep(30)
 
 
+def load_secret() -> bytes:
+    if not os.path.exists(SECRET_FILE):
+        with open(SECRET_FILE, "xb", opener=lambda name, flags: os.open(name, flags, 0o600)) as file:
+            file.write(secrets.token_bytes(32))
+    with open(SECRET_FILE, "rb") as file:
+        return file.read()
+
+
 @app.listener("before_server_start")
 async def config(app: Sanic):
     app.ctx.client = httpx.AsyncClient(timeout=3)
@@ -126,6 +146,8 @@ async def config(app: Sanic):
         app.ctx.shelly_user = data["shelly_user"]
         app.ctx.shelly_password = data["shelly_password"]
         app.ctx.webhook_password = data["webhook_password"]
+        app.ctx.session_key = hmac.new(load_secret(), app.ctx.password.encode(), hashlib.sha256).digest()
+        app.ctx.failures = {}
         app.ctx.shelly_basic = httpx.BasicAuth(app.ctx.shelly_user, app.ctx.shelly_password)
         app.ctx.shelly_locks = defaultdict(asyncio.Lock)
         app.ctx.shelly_auths = {}
@@ -137,31 +159,78 @@ async def config(app: Sanic):
 
 def _app_header_ok(request: Request) -> bool:
     header = request.headers.get("auth")
-    if not header:
-        return False
-    try:
-        return base64.b64decode(header).decode() == app.ctx.password
-    except Exception:
-        return False
+    return bool(header) and _password_ok(header)
 
 
 def _shelly_webhook_ok(request: Request) -> bool:
     return request.args.get("token") == app.ctx.webhook_password
 
 
-async def authenticate_ws(ws, timeout: float = 5) -> bool:
+def _password_ok(encoded) -> bool:
     try:
-        token = await asyncio.wait_for(ws.recv(), timeout=timeout)
-        if base64.b64decode(token).decode() != app.ctx.password:
-            raise Exception("Forbidden")
+        return hmac.compare_digest(base64.b64decode(encoded), app.ctx.password.encode())
     except Exception:
-        await ws.close()
         return False
-    return True
+
+
+def sign_session(expires: str) -> str:
+    return hmac.new(app.ctx.session_key, expires.encode(), hashlib.sha256).hexdigest()
+
+
+def create_session() -> str:
+    expires = str(int(time.time()) + SESSION_SECONDS)
+    return f"{expires}.{sign_session(expires)}"
+
+
+def _session_ok(request: Request) -> bool:
+    expires, _, signature = request.cookies.get(SESSION_COOKIE, "").partition(".")
+    return hmac.compare_digest(signature.encode(), sign_session(expires).encode()) and int(expires) > time.time()
+
+
+def client_address(request: Request) -> str:
+    return request.headers.get("cf-connecting-ip") or request.ip
+
+
+def is_blocked(request: Request) -> bool:
+    address = client_address(request)
+    oldest = time.monotonic() - FAILURE_SECONDS
+    guesses = {guess: moment for guess, moment in app.ctx.failures.pop(address, {}).items() if moment > oldest}
+    if guesses:
+        app.ctx.failures[address] = guesses
+    return len(guesses) >= MAX_FAILURES
+
+
+def record_failure(request: Request, guess):
+    app.ctx.failures.setdefault(client_address(request), {}).setdefault(guess, time.monotonic())
+
+
+def _origin_ok(request: Request) -> bool:
+    origin = request.headers.get("origin", "")
+    return origin == ALLOWED_ORIGIN or urlsplit(origin).netloc == request.headers.get("host")
+
+
+async def authenticate_ws(request, ws, timeout: float = 5) -> bool:
+    if _session_ok(request) and _origin_ok(request):
+        return True
+    if not is_blocked(request):
+        try:
+            token = await asyncio.wait_for(ws.recv(), timeout=timeout)
+            if _password_ok(token):
+                return True
+            record_failure(request, token)
+        except Exception:
+            pass
+    await ws.close()
+    return False
 
 
 @api.on_request
 async def auth_middleware(request: Request):
+    guess = request.headers.get("auth"), request.args.get("token")
+    if request.headers.get("x-lights") and not any(guess) and _session_ok(request):
+        return
+    if is_blocked(request):
+        return json_response({"error": "Too many attempts"}, status=429)
     if _shelly_webhook_ok(request):
         if app.ctx.all_off:
             app.ctx.all_off = False
@@ -169,13 +238,32 @@ async def auth_middleware(request: Request):
         return
     if _app_header_ok(request):
         return
+    if any(guess):
+        record_failure(request, guess)
     raise Unauthorized("Forbidden")
+
+
+@app.on_response
+async def security_headers(request: Request, response):
+    response.headers["Strict-Transport-Security"] = "max-age=31536000"
 
 
 @api.get("/ping")
 async def ping(request: Request):
     await request.receive_body()
-    return empty()
+    response = empty()
+    if request.headers.get("x-lights") and _app_header_ok(request):
+        response.add_cookie(SESSION_COOKIE, create_session(), path="/api", max_age=SESSION_SECONDS,
+                            httponly=True, secure=True, samesite="Strict")
+    return response
+
+
+@api.post("/logout")
+async def logout(request: Request):
+    await request.receive_body()
+    response = empty()
+    response.delete_cookie(SESSION_COOKIE, path="/api")
+    return response
 
 
 def update_scaled_brightness(brightness: float):
@@ -379,7 +467,7 @@ async def broadcast(forceSend: bool = False):
 
 @app.websocket("/api/subscribe")
 async def subscribe(request, ws):
-    if not await authenticate_ws(ws):
+    if not await authenticate_ws(request, ws):
         return
     app.ctx.sockets.add(ws)
     await ws.send(json.dumps({

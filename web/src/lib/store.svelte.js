@@ -1,4 +1,4 @@
-const STORAGE_KEY = 'password'
+const SESSION_KEY = 'loggedIn'
 
 export const app = $state({
   isLoggedIn: null,
@@ -14,7 +14,7 @@ export const app = $state({
   }
 })
 
-let password = null
+let authenticated = false
 let socket = null
 let reconnectTimer
 let toastTimer
@@ -28,11 +28,9 @@ export function toast(text) {
 const headerValue = (value) => btoa(String.fromCharCode(...new TextEncoder().encode(value)))
 
 function connect() {
-  if (socket || password === null) return
-  const header = headerValue(password)
+  if (socket || !authenticated) return
   const ws = new WebSocket(`${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}/api/subscribe`)
   socket = ws
-  ws.onopen = () => ws.send(header)
   ws.onmessage = (event) => (app.config = JSON.parse(event.data))
   ws.onclose = () => {
     if (socket !== ws) return
@@ -50,22 +48,23 @@ function disconnect() {
 
 function offline() {
   app.isServerOnline = false
-  app.isLoggedIn = localStorage.getItem(STORAGE_KEY) !== null
+  app.isLoggedIn = localStorage.getItem(SESSION_KEY) !== null
 }
 
-async function request(method, path, body, candidate = password) {
+async function request(method, path, body, candidate = null) {
   if (path !== 'ping') connect()
   try {
     const response = await fetch(`/api/${path}`, {
       method,
-      headers: candidate === null ? {} : { auth: headerValue(candidate) },
+      headers: { 'x-lights': 'web', ...(candidate !== null && { auth: headerValue(candidate) }) },
       body: body && JSON.stringify(body),
       signal: AbortSignal.timeout(5000)
     })
     if (response.status === 401) {
       logout()
-      if (path !== 'ping') toast('Authentication failed, wrong password')
+      if (path !== 'ping') toast('Session expired, log in again')
     }
+    if (response.status === 429) toast('Too many attempts, try again later')
     if (response.status >= 500) offline()
     return response.status
   } catch {
@@ -73,45 +72,47 @@ async function request(method, path, body, candidate = password) {
   }
 }
 
-export async function ping(displayToast = false, candidate = password) {
+export async function ping(displayToast = false, candidate = null) {
   const status = await request('GET', 'ping', undefined, candidate)
   if (status === null) return null
   const unreachable = status >= 500
   app.isServerOnline = !unreachable
   if (displayToast && unreachable) toast('Failed to connect to the server')
+  if (status === 429) return 'blocked'
   if (status === 401) return false
   return status >= 200 && status < 300 ? true : null
 }
 
 export async function login(input = null) {
-  const savedPassword = localStorage.getItem(STORAGE_KEY)
-  const candidate = input ?? savedPassword
-  const result = await ping(false, candidate)
-
-  if (candidate !== null && result === false) toast('Authentication failed, wrong password')
-  else if (savedPassword === null && result === null) toast('Failed to connect to the server')
-
-  if (candidate === null || result === false) {
+  const savedSession = localStorage.getItem(SESSION_KEY) !== null
+  if (input === null && !savedSession) {
     logout()
     return
   }
-  password = candidate
-  if (result === null) {
-    app.isServerOnline = false
-    app.isLoggedIn = savedPassword !== null
+  const result = await ping(false, input)
+
+  if (result === false) {
+    if (input !== null) toast('Authentication failed, wrong password')
     return
   }
-
-  localStorage.setItem(STORAGE_KEY, candidate)
+  if (result === true) localStorage.setItem(SESSION_KEY, 'true')
+  else if (result === null) {
+    if (!savedSession) toast('Failed to connect to the server')
+    app.isServerOnline = false
+  }
+  authenticated = savedSession || result === true
+  app.isLoggedIn = authenticated
   connect()
-  app.isLoggedIn = true
 }
 
 export function logout() {
-  localStorage.removeItem(STORAGE_KEY)
+  if (localStorage.getItem(SESSION_KEY) !== null) {
+    fetch('/api/logout', { method: 'POST', headers: { 'x-lights': 'web' } }).catch(() => {})
+  }
+  localStorage.removeItem(SESSION_KEY)
   app.isServerOnline = true
   app.isLoggedIn = false
-  password = null
+  authenticated = false
   disconnect()
 }
 

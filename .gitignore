@@ -1,3 +1,5 @@
 .idea
 server/config.json
 web/node_modules
+server/session.key
+server/web
