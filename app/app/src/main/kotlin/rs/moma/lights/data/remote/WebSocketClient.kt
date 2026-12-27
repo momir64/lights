@@ -19,7 +19,7 @@ import okio.ByteString
 
 object WebSocketClient {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
-    private const val WS_URL = "ws://lights.moma.rs/api/subscribe"
+    private const val WS_URL = "wss://lights.moma.rs/api/subscribe"
     private val client = OkHttpClient.Builder()
         .connectTimeout(5, TimeUnit.SECONDS)
         .build()

@@ -17,7 +17,7 @@ I built it because I wanted one place to control everything, with a proper "day"
 - **Live sync.** State changes are pushed to all clients over a WebSocket, so the app, wall switches and any HTTP triggers stay consistent.
 - **Schedule.** Optionally switch back to day mode and/or turn everything off at a set time.
 - **Editable setup.** Add, reorder, edit and delete groups from the app, and save the result back to the server config.
-- **Auth.** The server requires a shared secret on every request. The app stores it encrypted with an AES key held in the Android Keystore.
+- **Auth.** The server requires a shared secret for the API and the WebSocket. The app stores it encrypted with an AES key held in the Android Keystore.
 
 ## Architecture
 
@@ -55,6 +55,9 @@ It listens on port `100` by default (change it at the bottom of `main.py`). Edit
 ```jsonc
 {
   "password": "choose-something",
+  "shelly_user": "admin",             // login for the Shelly devices
+  "shelly_password": "device-password",
+  "webhook_password": "choose-another", // token used by wall switches
   "night_mode_ip": "192.168.0.203",   // device whose input reports night mode
   "schedule": { "hour": 5, "minute": 30, "all_off": false, "night_mode": false },
   "groups": [
@@ -70,7 +73,15 @@ It listens on port `100` by default (change it at the bottom of `main.py`). Edit
 
 `type` is one of `switch`, `dimmer`, `cct` or `bulb`.
 
-Note: requests from the `192.168.0.2xx` range (the Shelly devices themselves) skip authentication, so wall switches can call the server directly. Adjust this in `auth_middleware` if your network is laid out differently.
+The REST API is under `/api`, and `/` serves static files from `server/web` if that folder exists. API requests send the Base64 encoded `password` in the `auth` header, and the WebSocket at `/api/subscribe` expects the same value as its first message.
+
+Wall switches and other HTTP triggers pass `webhook_password` in the URL instead:
+
+```
+http://<server>/api/toggle/<group id>?token=<webhook_password>
+```
+
+`/api/on` and `/api/off` work the same way.
 
 #### As a service
 
@@ -100,7 +111,7 @@ cd app
 ./gradlew assembleDebug
 ```
 
-Requires Android 7.0+ (API 24). The server address is set as `BASE_URL` in `RestClient.kt`; on first launch the app asks for the password. The server itself speaks plain HTTP, so put it behind a TLS-terminating reverse proxy if you expose it outside your LAN. Cleartext for the configured host is allowed in `network_security_config.xml`.
+Requires Android 7.0+ (API 24). The server address is set as `BASE_URL` in `RestClient.kt` and `WS_URL` in `WebSocketClient.kt`; on first launch the app asks for the password. The app only connects over TLS (`https://` and `wss://`), while the server speaks plain HTTP, so put it behind a TLS-terminating reverse proxy that forwards WebSockets.
 
 ## Project layout
 
@@ -111,7 +122,7 @@ server/   Sanic server and config
 
 ## Notes
 
-This is a personal project, so some things are tailored to my setup (device addresses, the hardcoded server host, the IP-based auth shortcut, no built-in TLS). It's meant to show how it's put together, not to be a drop-in product.
+This is a personal project, so some things are tailored to my setup (device addresses, the hardcoded server host, the webhook token in the URL, no built-in TLS). It's meant to show how it's put together, not to be a drop-in product.
 
 ## License
 
