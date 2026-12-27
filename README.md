@@ -123,7 +123,7 @@ npm ci
 npm run build
 ```
 
-Build it before copying `server/` to the machine that runs it. For development, `npm run dev` forwards `/api` to `http://localhost:100`, or to the address in `LIGHTS_SERVER`.
+The built files in `server/web` are committed, so the machine that runs the server doesn't need Node. Rebuild before committing changes to `web/`. For development, `npm run dev` forwards `/api` to `http://localhost:100`, or to the address in `LIGHTS_SERVER`.
 
 ## Project layout
 
