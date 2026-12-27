@@ -113,11 +113,24 @@ cd app
 
 Requires Android 7.0+ (API 24). The server address is set as `BASE_URL` in `RestClient.kt` and `WS_URL` in `WebSocketClient.kt`; on first launch the app asks for the password. The app only connects over TLS (`https://` and `wss://`), while the server speaks plain HTTP, so put it behind a TLS-terminating reverse proxy that forwards WebSockets.
 
+### Web app
+
+A Svelte version of the Android app, showing all three screens side by side on wide displays. It builds into `server/web`, which the server serves from `/`:
+
+```bash
+cd web
+npm ci
+npm run build
+```
+
+Build it before copying `server/` to the machine that runs it. For development, `npm run dev` forwards `/api` to `http://localhost:100`, or to the address in `LIGHTS_SERVER`.
+
 ## Project layout
 
 ```
 app/      Android app (Compose UI, ViewModel, REST + WebSocket clients)
 server/   Sanic server and config
+web/      Web app (Svelte, Noph UI)
 ```
 
 ## Notes
