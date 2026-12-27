@@ -19,7 +19,7 @@ import okio.ByteString
 
 object WebSocketClient {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
-    private const val WS_URL = "ws://lights.moma.rs/subscribe"
+    private const val WS_URL = "ws://lights.moma.rs/api/subscribe"
     private val client = OkHttpClient.Builder()
         .connectTimeout(5, TimeUnit.SECONDS)
         .build()
@@ -35,9 +35,8 @@ object WebSocketClient {
             return
         }
 
-        val reqBuilder = Request.Builder().url(WS_URL)
-        AuthService.getHeaderValue()?.let { reqBuilder.addHeader("auth", it) } ?: return
-        val request = reqBuilder.build()
+        val header = AuthService.getHeaderValue() ?: return
+        val request = Request.Builder().url(WS_URL).build()
 
         ws = client.newWebSocket(request, object : WebSocketListener() {
             override fun onMessage(webSocket: WebSocket, text: String) {
@@ -67,7 +66,7 @@ object WebSocketClient {
                     connect()
                 }
             }
-        })
+        }).also { it.send(header) }
     }
 
     fun disconnect() {

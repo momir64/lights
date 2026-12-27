@@ -1,7 +1,7 @@
 from sanic.response import empty, json as json_response
 from sanic.exceptions import Unauthorized, NotFound
+from sanic import Sanic, Request, Blueprint
 from collections import defaultdict
-from sanic import Sanic, Request
 from datetime import datetime
 import json as json
 import asyncio
@@ -9,6 +9,7 @@ import base64
 import httpx
 
 app = Sanic("Lights")
+api = Blueprint("api", url_prefix="/api")
 CONFIG_FILE = "config.json"
 
 
@@ -31,7 +32,7 @@ async def shelly_get(url):
 
 @app.exception(Exception)
 async def handle_all(request, exception):
-    return json_response({"error": "Something went wrong"}, status=500)
+    return json_response({"error": "Something went wrong"}, status=getattr(exception, "status_code", 500))
 
 
 async def fetch_state(light, url, selector, type, key):
@@ -148,7 +149,18 @@ def _shelly_webhook_ok(request: Request) -> bool:
     return request.args.get("token") == app.ctx.webhook_password
 
 
-@app.middleware("request")
+async def authenticate_ws(ws, timeout: float = 5) -> bool:
+    try:
+        token = await asyncio.wait_for(ws.recv(), timeout=timeout)
+        if base64.b64decode(token).decode() != app.ctx.password:
+            raise Exception("Forbidden")
+    except Exception:
+        await ws.close()
+        return False
+    return True
+
+
+@api.on_request
 async def auth_middleware(request: Request):
     if _shelly_webhook_ok(request):
         if app.ctx.all_off:
@@ -160,7 +172,7 @@ async def auth_middleware(request: Request):
     raise Unauthorized("Forbidden")
 
 
-@app.get("/")
+@api.get("/ping")
 async def ping(request: Request):
     await request.receive_body()
     return empty()
@@ -242,22 +254,22 @@ async def handle_light_set_request(request: Request, id: int, setting: bool | No
     return empty()
 
 
-@app.get("/on/<id:int>")
+@api.get("/on/<id:int>")
 async def on(request: Request, id: int):
     return await handle_light_set_request(request, id, True)
 
 
-@app.get("/off/<id:int>")
+@api.get("/off/<id:int>")
 async def off(request: Request, id: int):
     return await handle_light_set_request(request, id, False)
 
 
-@app.get("/toggle/<id:int>")
+@api.get("/toggle/<id:int>")
 async def toggle(request: Request, id: int):
     return await handle_light_set_request(request, id, None)
 
 
-@app.get("/mode/<state>")
+@api.get("/mode/<state>")
 async def mode(request: Request, state: str):
     app.ctx.night_mode = state == "night"
 
@@ -273,7 +285,7 @@ async def mode(request: Request, state: str):
     return empty()
 
 
-@app.get("/all-off/<on>")
+@api.get("/all-off/<on>")
 async def all_off(request: Request, on: str):
     app.ctx.all_off = on == "on"
     asyncio.create_task(broadcast())
@@ -282,7 +294,7 @@ async def all_off(request: Request, on: str):
     return empty()
 
 
-@app.get("/brightness/<value:float>")
+@api.get("/brightness/<value:float>")
 async def brightness(request: Request, value: float):
     update_scaled_brightness(value)
     asyncio.create_task(broadcast())
@@ -291,7 +303,7 @@ async def brightness(request: Request, value: float):
     return empty()
 
 
-@app.get("/refresh")
+@api.get("/refresh")
 async def refresh(request: Request):
     await fetch_states(app.ctx.groups)
     asyncio.create_task(broadcast(True))
@@ -299,7 +311,7 @@ async def refresh(request: Request):
     return empty()
 
 
-@app.get("/reset")
+@api.get("/reset")
 async def reset(request: Request):
     try:
         with open(CONFIG_FILE) as file:
@@ -328,7 +340,7 @@ async def reset(request: Request):
         raise NotFound("Failed to load config file")
 
 
-@app.get("/save")
+@api.get("/save")
 async def save(request: Request):
     groups = [
         dict(group, day={k: v for k, v in group["day"].items() if k != "on"},
@@ -365,8 +377,10 @@ async def broadcast(forceSend: bool = False):
         app.ctx.last = msg
 
 
-@app.websocket("/subscribe")
+@app.websocket("/api/subscribe")
 async def subscribe(request, ws):
+    if not await authenticate_ws(ws):
+        return
     app.ctx.sockets.add(ws)
     await ws.send(json.dumps({
         "night_mode": app.ctx.night_mode,
@@ -382,7 +396,7 @@ async def subscribe(request, ws):
         app.ctx.sockets.remove(ws)
 
 
-@app.put("/update")
+@api.put("/update")
 async def update(request: Request):
     current_groups = {group["id"]: group for group in app.ctx.groups}
     groups = []
@@ -401,7 +415,7 @@ async def update(request: Request):
     return empty()
 
 
-@app.delete("/delete/<id:int>")
+@api.delete("/delete/<id:int>")
 async def delete(request: Request, id: int):
     app.ctx.groups = [group for group in app.ctx.groups if group["id"] != id]
     asyncio.create_task(broadcast())
@@ -409,7 +423,7 @@ async def delete(request: Request, id: int):
     return empty()
 
 
-@app.post("/schedule")
+@api.post("/schedule")
 async def schedule(request: Request):
     body = request.json
     app.ctx.schedule = {
@@ -429,6 +443,10 @@ async def schedule(request: Request):
 
     await request.receive_body()
     return empty()
+
+
+app.blueprint(api)
+app.static("/", "web", index="index.html", name="web")
 
 
 if __name__ == "__main__":
