@@ -8,8 +8,17 @@
     await login()
     if (app.isLoggedIn && performance.getEntriesByType('navigation')[0]?.type === 'reload') refresh()
   })
+
+  function onkeydown(event) {
+    const command = event.ctrlKey || event.metaKey
+    const reloadKey = event.code === 'F5' ? !command : command && event.code === 'KeyR'
+    if (!reloadKey || event.shiftKey || !app.isLoggedIn) return
+    event.preventDefault()
+    if (!app.isRefreshing) refresh()
+  }
 </script>
 
+<svelte:window {onkeydown} />
 <svelte:document onvisibilitychange={resume} />
 
 {#if app.isLoggedIn === true}
