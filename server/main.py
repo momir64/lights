@@ -163,7 +163,7 @@ def _app_header_ok(request: Request) -> bool:
 
 
 def _shelly_webhook_ok(request: Request) -> bool:
-    return request.args.get("token") == app.ctx.webhook_password
+    return hmac.compare_digest(request.args.get("token", "").encode(), app.ctx.webhook_password.encode())
 
 
 def _password_ok(encoded) -> bool:
@@ -188,7 +188,8 @@ def _session_ok(request: Request) -> bool:
 
 
 def client_address(request: Request) -> str:
-    return request.headers.get("cf-connecting-ip") or request.ip
+    forwarded = request.headers.get("cf-connecting-ip") if request.ip == "127.0.0.1" else None
+    return forwarded or request.ip
 
 
 def is_blocked(request: Request) -> bool:
