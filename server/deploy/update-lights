@@ -15,5 +15,7 @@ rm -rf server/web
 sudo -u lights mkdir server/web
 sudo -u lights tar -xzf - -C server/web < "$archive"
 
+cp server/deploy/lights.service.d/hardening.conf /etc/systemd/system/lights.service.d/hardening.conf
+systemctl daemon-reload
 systemctl restart lights.service
 echo "lights updated and restarted"
