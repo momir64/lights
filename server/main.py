@@ -103,7 +103,7 @@ async def schedule_loop():
                 now_seconds = now.hour * 3600 + now.minute * 60 + now.second
                 target = schedule["hour"] * 3600 + schedule["minute"] * 60
                 run_key = (now.date(), schedule["hour"], schedule["minute"])
-                if abs(now_seconds - target) < 30 and app.ctx.last_schedule_run != run_key:
+                if 0 <= now_seconds - target < 60 and app.ctx.last_schedule_run != run_key:
                     app.ctx.last_schedule_run = run_key
                     if schedule["all_off"]:
                         app.ctx.all_off = True
@@ -117,7 +117,7 @@ async def schedule_loop():
                     asyncio.create_task(broadcast())
         except Exception as e:
             print("Schedule loop error:", e)
-        await asyncio.sleep(30)
+        await asyncio.sleep(60 - time.time() % 60)
 
 
 def load_secret() -> bytes:
